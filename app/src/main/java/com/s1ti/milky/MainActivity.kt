@@ -32,7 +32,7 @@ class MainActivity : ComponentActivity() {
 
         // Gunakan http://10.0.2.2:4000/ jika memakai Emulator Android Studio
         val retrofit = Retrofit.Builder()
-            .baseUrl("http://10.0.2.2:4000/")
+            .baseUrl("https://twins-pretender-tidiness.ngrok-free.dev")
             .addConverterFactory(GsonConverterFactory.create())
             .build()
 
@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 "cashier" -> {
-                    // ... Kode CashierScreen kamu yang sebelumnya ...
+
                 }
             }
         }
