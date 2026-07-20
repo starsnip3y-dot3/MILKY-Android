@@ -5,6 +5,7 @@ import com.s1ti.milky.data.local.ProductDao
 import com.s1ti.milky.data.local.ProductEntity
 import com.s1ti.milky.data.remote.ApiService
 import com.s1ti.milky.data.remote.CategoryResponse
+import com.s1ti.milky.data.remote.TransactionHistoryResponse
 import com.s1ti.milky.data.remote.TransactionItemDto
 import com.s1ti.milky.data.remote.TransactionRequest
 import com.s1ti.milky.util.TokenManager
@@ -73,7 +74,24 @@ class ProductRepository(
                         }
                     }
                     
-                    product.copy(categoryId = catId, categoryName = catName)
+                    // Pastikan URL Gambar Absolut
+                    var finalImageUrl = product.imageUrl
+                    if (!finalImageUrl.isNullOrEmpty() && !finalImageUrl.startsWith("http")) {
+                        val baseUrl = "https://twins-pretender-tidiness.ngrok-free.dev/"
+                        finalImageUrl = if (baseUrl.endsWith("/") && finalImageUrl.startsWith("/")) {
+                            baseUrl + finalImageUrl.substring(1)
+                        } else if (!baseUrl.endsWith("/") && !finalImageUrl.startsWith("/")) {
+                            "$baseUrl/$finalImageUrl"
+                        } else {
+                            baseUrl + finalImageUrl
+                        }
+                    }
+                    
+                    product.copy(
+                        categoryId = catId, 
+                        categoryName = catName,
+                        imageUrl = finalImageUrl
+                    )
                 }
                 
                 if (processedProducts.isNotEmpty()) {
@@ -106,6 +124,21 @@ class ProductRepository(
 
             if (response.isSuccessful) Result.success(Unit)
             else Result.failure(Exception("Gagal mengirim transaksi"))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchHistory(): Result<List<TransactionHistoryResponse>> {
+        return try {
+            val token = tokenManager.getToken() ?: return Result.failure(Exception("Token tidak ditemukan"))
+            val authHeader = if (token.startsWith("Bearer ")) token else "Bearer $token"
+            val response = apiService.getTransactions(authHeader)
+            if (response.isSuccessful && response.body() != null) {
+                Result.success(response.body()!!.data)
+            } else {
+                Result.failure(Exception("Gagal ambil riwayat: ${response.code()}"))
+            }
         } catch (e: Exception) {
             Result.failure(e)
         }

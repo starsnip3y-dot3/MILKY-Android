@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         val db = AppDatabase.getDatabase(this)
         val tokenManager = TokenManager(this)
 
-        // Gunakan http://10.0.2.2:4000/ jika memakai Emulator Android Studio
+        // pakai http://10.0.2.2:4000/ jika memakai Emulator Android Studio
         val retrofit = Retrofit.Builder()
             .baseUrl("https://twins-pretender-tidiness.ngrok-free.dev/")
             .addConverterFactory(GsonConverterFactory.create())
@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var currentScreen by remember { mutableStateOf("login") }
             var userRole by remember { mutableStateOf("") }
+            var currentUserId by remember { mutableStateOf("") }
             val coroutineScope = rememberCoroutineScope()
 
             var showQris by remember { mutableStateOf(false) }
@@ -66,6 +67,8 @@ class MainActivity : ComponentActivity() {
                                         val loginBody = response.body()!!
                                         // Simpan token JWT ke TokenManager
                                         tokenManager.saveToken(loginBody.token)
+                                        
+                                        currentUserId = loginBody.user.id
                                         
                                         // PAKSA LOAD DATA SETELAH LOGIN BERHASIL
                                         viewModel.loadData()
@@ -96,7 +99,14 @@ class MainActivity : ComponentActivity() {
                     CashierScreen(
                         viewModel = viewModel,
                         onCheckoutClick = { currentScreen = "cart" },
-                        onHistoryClick = { currentScreen = "history" }
+                        onHistoryClick = { currentScreen = "history" },
+                        onLogoutClick = {
+                            coroutineScope.launch {
+                                tokenManager.clearToken()
+                                viewModel.clearCart()
+                                currentScreen = "login"
+                            }
+                        }
                     )
                 }
                 "cart" -> {
@@ -122,7 +132,9 @@ class MainActivity : ComponentActivity() {
                 }
                 "payment" -> {
                     PaymentScreen(
+                        viewModel = viewModel,
                         totalAmount = total,
+                        userId = currentUserId,
                         onBackClick = { currentScreen = "cart" },
                         onPaymentSuccess = { id, amt, method ->
                             // Optional
@@ -130,6 +142,14 @@ class MainActivity : ComponentActivity() {
                         onPrintClick = { tx ->
                             viewModel.selectTransaction(tx)
                             currentScreen = "receipt"
+                        },
+                        onCloseSuccess = {
+                            viewModel.clearCart()
+                            currentScreen = "history"
+                        },
+                        onNewOrder = {
+                            viewModel.clearCart()
+                            currentScreen = "cashier"
                         }
                     )
                 }

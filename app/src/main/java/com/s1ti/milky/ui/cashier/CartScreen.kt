@@ -8,6 +8,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
@@ -16,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
@@ -111,8 +114,10 @@ fun CartScreen(
                             val itemPrice = String.format(Locale.getDefault(), "%,.0f", item.product.price * item.quantity)
                             CartItemRow(
                                 name = item.product.name,
-                                qty = "x${item.quantity}",
-                                price = "Rp $itemPrice"
+                                qty = item.quantity,
+                                price = "Rp $itemPrice",
+                                onAdd = { viewModel.addToCart(item.product) },
+                                onRemove = { viewModel.removeFromCart(item.product) }
                             )
                         }
                     }
@@ -150,15 +155,65 @@ fun CartScreen(
 }
 
 @Composable
-fun CartItemRow(name: String, qty: String, price: String) {
+fun CartItemRow(
+    name: String,
+    qty: Int,
+    price: String,
+    onAdd: () -> Unit,
+    onRemove: () -> Unit
+) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = name, modifier = Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Text(text = qty, modifier = Modifier.width(40.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Text(text = price, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(text = price, fontSize = 12.sp, color = Color.Gray)
+        }
+        
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                onClick = onRemove,
+                shape = RoundedCornerShape(4.dp),
+                color = Color(0xFFF5F5F5),
+                modifier = Modifier.size(24.dp)
+            ) {
+                Icon(
+                    Icons.Default.Remove,
+                    contentDescription = "Kurangi",
+                    modifier = Modifier.padding(4.dp),
+                    tint = Color(0xFF2EA35E)
+                )
+            }
+            
+            Text(
+                text = qty.toString(),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.widthIn(min = 20.dp),
+                textAlign = TextAlign.Center
+            )
+            
+            Surface(
+                onClick = onAdd,
+                shape = RoundedCornerShape(4.dp),
+                color = Color(0xFF2EA35E),
+                modifier = Modifier.size(24.dp)
+            ) {
+                Icon(
+                    Icons.Default.Add,
+                    contentDescription = "Tambah",
+                    modifier = Modifier.padding(4.dp),
+                    tint = Color.White
+                )
+            }
+        }
     }
 }
 

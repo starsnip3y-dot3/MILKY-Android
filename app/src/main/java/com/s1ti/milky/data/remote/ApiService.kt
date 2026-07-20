@@ -63,6 +63,18 @@ data class TransactionRequest(
     val products: List<TransactionItemDto>
 )
 
+data class TransactionHistoryResponse(
+    @SerializedName("_id") val id: String,
+    @SerializedName("createdAt") val createdAt: String,
+    @SerializedName("totalPrice") val total: Double,
+    @SerializedName("customerName") val customerName: String? = null,
+    @SerializedName("paymentMethod") val method: String? = null
+)
+
+data class TransactionHistoryWrapper(
+    val data: List<TransactionHistoryResponse>
+)
+
 // --- API Service Interface ---
 
 interface ApiService {
@@ -87,4 +99,10 @@ interface ApiService {
         @Body request: TransactionRequest,
         @Header("ngrok-skip-browser-warning") skipWarning: String = "69420"
     ): Response<Unit>
+
+    @GET("api/transaction/getall")
+    suspend fun getTransactions(
+        @Header("Authorization") token: String,
+        @Header("ngrok-skip-browser-warning") skipWarning: String = "69420"
+    ): Response<TransactionHistoryWrapper>
 }

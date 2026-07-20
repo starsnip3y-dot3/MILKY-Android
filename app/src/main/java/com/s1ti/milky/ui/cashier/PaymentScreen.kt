@@ -11,12 +11,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import android.util.Log
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,31 +33,41 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PaymentScreen(
+    viewModel: CashierViewModel,
     totalAmount: Double,
+    userId: String,
     onBackClick: () -> Unit,
     onPaymentSuccess: (String, Double, String) -> Unit,
-    onPrintClick: (TransactionHistory) -> Unit
+    onPrintClick: (TransactionHistory) -> Unit,
+    onCloseSuccess: () -> Unit,
+    onNewOrder: () -> Unit
 ) {
     var selectedMethod by remember { mutableStateOf("Tunai") }
     var cashReceived by remember { mutableStateOf("") }
     var isSuccess by remember { mutableStateOf(false) }
-    var transactionId by remember { mutableStateOf("#131242") } // Dummy ID
+    
+    // Gunakan State untuk ID agar tetap konsisten selama layar sukses tampil
+    var transactionId by remember { mutableStateOf("") }
 
     if (isSuccess) {
+        val currentReceived = if (selectedMethod == "Tunai") cashReceived.toDoubleOrNull() ?: 0.0 else totalAmount
+        val cartItems by viewModel.cartItems.collectAsState()
+        
         SuccessScreen(
-            transactionId = transactionId,
+            transactionId = if (transactionId.isEmpty()) "#PROSES" else transactionId,
             method = selectedMethod,
             total = totalAmount,
-            received = if (selectedMethod == "Tunai") cashReceived.toDoubleOrNull() ?: 0.0 else totalAmount,
-            onNewOrder = onBackClick,
+            received = currentReceived,
+            onClose = onCloseSuccess,
+            onNewOrder = onNewOrder,
             onPrint = {
                 val tx = TransactionHistory(
                     id = transactionId,
-                    date = "21-07-2023", // Dummy
-                    time = "11:00", // Dummy
+                    date = java.text.SimpleDateFormat("dd-MM-yyyy", java.util.Locale.getDefault()).format(java.util.Date()),
+                    time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date()),
                     total = totalAmount,
-                    items = emptyList(), 
-                    cashReceived = if (selectedMethod == "Tunai") cashReceived.toDoubleOrNull() ?: 0.0 else totalAmount
+                    items = cartItems, 
+                    cashReceived = currentReceived
                 )
                 onPrintClick(tx)
             }
@@ -95,10 +107,38 @@ fun PaymentScreen(
                         totalAmount = totalAmount,
                         cashReceived = cashReceived,
                         onCashChange = { cashReceived = it },
-                        onFinish = { isSuccess = true }
+                        onFinish = {
+                            viewModel.submitTransaction(
+                                userId = userId,
+                                onSuccess = {
+                                    Log.d("DEBUG_MILKY", "Transaksi Berhasil")
+                                    // Ambil ID terbaru dari riwayat untuk ditampilkan
+                                    transactionId = viewModel.history.value.firstOrNull()?.id ?: "#${System.currentTimeMillis().toString().takeLast(6)}"
+                                    isSuccess = true 
+                                },
+                                onError = { error ->
+                                    Log.e("DEBUG_MILKY", "Gagal Transaksi: $error")
+                                }
+                            )
+                        }
                     )
                 } else {
-                    NonCashPaymentContent(onFinish = { isSuccess = true })
+                    NonCashPaymentContent(
+                        totalAmount = totalAmount,
+                        onFinish = {
+                            viewModel.submitTransaction(
+                                userId = userId,
+                                onSuccess = {
+                                    Log.d("DEBUG_MILKY", "Transaksi Non-Tunai Berhasil")
+                                    transactionId = viewModel.history.value.firstOrNull()?.id ?: "#${System.currentTimeMillis().toString().takeLast(6)}"
+                                    isSuccess = true 
+                                },
+                                onError = { error ->
+                                    Log.e("DEBUG_MILKY", "Gagal Transaksi Non-Tunai: $error")
+                                }
+                            )
+                        }
+                    )
                 }
             }
         }
@@ -186,21 +226,36 @@ fun CashPaymentContent(totalAmount: Double, cashReceived: String, onCashChange: 
 }
 
 @Composable
-fun NonCashPaymentContent(onFinish: () -> Unit) {
+fun NonCashPaymentContent(totalAmount: Double, onFinish: () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.static_qris),
-            contentDescription = "QRIS",
-            modifier = Modifier.size(250.dp)
-        )
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(40.dp))
+
+        // Kontainer QRIS tanpa Card (langsung gambar di background putih agar mirip desain)
+        Box(
+            modifier = Modifier
+                .size(300.dp)
+                .background(Color.White),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.static_qris),
+                contentDescription = "QRIS",
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        Spacer(modifier = Modifier.weight(1f))
+        
         Button(
             onClick = onFinish,
-            modifier = Modifier.fillMaxWidth().height(50.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2EA35E)),
             shape = RoundedCornerShape(8.dp)
         ) {
@@ -215,6 +270,7 @@ fun SuccessScreen(
     method: String, 
     total: Double, 
     received: Double, 
+    onClose: () -> Unit,
     onNewOrder: () -> Unit,
     onPrint: () -> Unit
 ) {
@@ -223,7 +279,7 @@ fun SuccessScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            IconButton(onClick = onNewOrder) { Icon(Icons.Default.Close, contentDescription = null) }
+            IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = null) }
         }
 
         Box(
@@ -255,11 +311,21 @@ fun SuccessScreen(
                 SuccessRow("Nama Customer", "Christival")
                 
                 Spacer(modifier = Modifier.height(16.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onPrint) { 
+                        Icon(Icons.AutoMirrored.Filled.List, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Lihat Struk", color = Color.Gray) 
+                    }
+                    Spacer(modifier = Modifier.width(16.dp))
                     TextButton(onClick = {}) { 
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Share") 
+                        Text("Share", color = Color.Gray)
                     }
                 }
             }

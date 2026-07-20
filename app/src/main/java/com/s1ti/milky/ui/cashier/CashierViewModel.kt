@@ -138,16 +138,55 @@ class CashierViewModel(
         _cartItems.value = current
     }
 
+    fun removeFromCart(product: ProductEntity) {
+        val current = _cartItems.value.toMutableList()
+        val index = current.indexOfFirst { it.product.id == product.id }
+        if (index != -1) {
+            val updatedQuantity = current[index].quantity - 1
+            if (updatedQuantity > 0) {
+                current[index] = current[index].copy(quantity = updatedQuantity)
+            } else {
+                current.removeAt(index)
+            }
+            _cartItems.value = current
+        }
+    }
+
     fun clearCart() {
         _cartItems.value = emptyList()
     }
 
     fun loadHistory() {
-        // Dummy Data for History
-        _history.value = listOf(
-            TransactionHistory("#001", "21-07-2023", "11:00", 32000.0, emptyList()),
-            TransactionHistory("#002", "22-07-2023", "10:30", 41000.0, emptyList())
-        )
+        viewModelScope.launch {
+            isLoading.value = true
+            repository.fetchHistory().onSuccess { response ->
+                // Sort by createdAt descending (newest first)
+                val sortedResponse = response.sortedByDescending { it.createdAt }
+                
+                val mappedHistory = sortedResponse.mapIndexed { index, res ->
+                    val datePart = res.createdAt.take(10) // YYYY-MM-DD
+                    val timePart = if (res.createdAt.length >= 16) res.createdAt.substring(11, 16) else "00:00"
+                    
+                    // Kita gunakan format Transaksi N (berdasarkan urutan terbaru)
+                    // Atau jika ingin urutan asli dari database bisa gunakan index dari total
+                    val displayIndex = sortedResponse.size - index
+
+                    TransactionHistory(
+                        id = String.format("#%03d", displayIndex), // Format #001, #002, dst
+                        date = datePart,
+                        time = timePart,
+                        total = res.total,
+                        items = emptyList(),
+                        cashReceived = res.total,
+                        customerName = res.customerName ?: "Pelanggan"
+                    )
+                }
+                _history.value = mappedHistory
+            }.onFailure {
+                Log.e("DEBUG_MILKY", "Gagal load history: ${it.message}")
+            }
+            isLoading.value = false
+        }
     }
 
     fun selectTransaction(transaction: TransactionHistory) {
@@ -163,7 +202,8 @@ class CashierViewModel(
             val result = repository.sendTransaction(userId, payloadItems)
 
             result.onSuccess {
-                clearCart()
+                // Jangan panggil clearCart() di sini agar data struk bisa dibaca di PaymentScreen
+                loadHistory() // Segarkan riwayat setelah transaksi sukses
                 onSuccess()
             }.onFailure { exception ->
                 onError(exception.message ?: "Terjadi kesalahan saat transaksi.")
