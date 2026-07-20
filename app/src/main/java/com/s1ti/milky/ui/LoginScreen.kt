@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun LoginScreen(
-    onLoginClick: (String, String, (String) -> Unit, (String) -> Unit) -> Unit,
+    onLoginClick: (String, String, (String?) -> Unit, (String) -> Unit) -> Unit,
     onLoginSuccess: (String, String) -> Unit
 ) {
     var email by remember { mutableStateOf("") }
@@ -74,7 +74,11 @@ fun LoginScreen(
                     errorMessage = ""
                     onLoginClick(email, password, { role ->
                         isLoading = false
-                        onLoginSuccess(email, role) // Pindah layar berdasarkan role dari DB[cite: 1]
+                        if (role != null) {
+                            onLoginSuccess(email, role) // Pindah layar berdasarkan role dari DB[cite: 1]
+                        } else {
+                            errorMessage = "Data User tidak lengkap (Role Kosong)!"
+                        }
                     }, { error ->
                         isLoading = false
                         errorMessage = error // Nampilkan pesan "Password salah / Akun tidak terdaftar"

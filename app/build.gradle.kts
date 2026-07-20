@@ -52,6 +52,9 @@ dependencies {
     implementation("com.squareup.retrofit2:retrofit:2.9.0")
     implementation("com.squareup.retrofit2:converter-gson:2.9.0")
 
+    // Coil for Image Loading
+    implementation("io.coil-kt:coil-compose:2.6.0")
+
     // Room for Local SQLite Database
     val roomVersion = "2.8.4" // Naikkan ke versi terbaru yang stabil dengan Kotlin 2.x
     implementation("androidx.room:room-runtime:$roomVersion")

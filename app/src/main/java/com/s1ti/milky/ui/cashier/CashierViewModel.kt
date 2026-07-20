@@ -4,53 +4,122 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.s1ti.milky.data.local.ProductEntity
 import com.s1ti.milky.data.repository.ProductRepository
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import android.util.Log
 
 data class CartItem(val product: ProductEntity, val quantity: Int)
+
+data class TransactionHistory(
+    val id: String,
+    val date: String,
+    val time: String,
+    val total: Double,
+    val items: List<CartItem>,
+    val cashReceived: Double = 0.0,
+    val customerName: String = "Pelanggan"
+)
 
 class CashierViewModel(
     private val repository: ProductRepository
 ) : ViewModel() {
 
+    private val _allProducts = MutableStateFlow<List<ProductEntity>>(emptyList())
     val products = MutableStateFlow<List<ProductEntity>>(emptyList())
+    
+    private val _allCategories = MutableStateFlow<Map<String, String>>(emptyMap()) // ID to Name
+
+    val searchQuery = MutableStateFlow("")
+    val selectedCategory = MutableStateFlow("Semua Kategori")
+    
     val isLoading = MutableStateFlow(false)
     val errorMessage = MutableStateFlow<String?>(null)
 
     private val _cartItems = MutableStateFlow<List<CartItem>>(emptyList())
     val cartItems = _cartItems.asStateFlow()
 
-    // Operasi Matematika Kasir
-    val subtotal = _cartItems.map { item -> item.sumOf { it.product.price * it.quantity } }
-    val tax = subtotal.map { it * 0.11 } // PPN 11%
+    // History & Receipt
+    private val _history = MutableStateFlow<List<TransactionHistory>>(emptyList())
+    val history = _history.asStateFlow()
+
+    private val _selectedTransaction = MutableStateFlow<TransactionHistory?>(null)
+    val selectedTransaction = _selectedTransaction.asStateFlow()
+
+    val cartCount = _cartItems.map { it.sumOf { item -> item.quantity } }
+    val subtotal = _cartItems.map { items -> items.sumOf { it.product.price * it.quantity } }
+    val tax = subtotal.map { it * 0.11 }
     val grandTotal = combine(subtotal, tax) { sub, tx -> sub + tx }
 
+    val categories = _allCategories.map { map ->
+        listOf("Semua Kategori") + map.values.toList()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), listOf("Semua Kategori"))
+
     init {
-        loadProducts()
+        loadData()
+        loadHistory() // Load dummy history
+        
+        viewModelScope.launch {
+            combine(_allProducts, searchQuery, selectedCategory, _allCategories) { all, query, selectedCatName, catMap ->
+                all.filter { product ->
+                    val matchesQuery = product.name.contains(query, ignoreCase = true)
+                    val productCatName = catMap[product.categoryId] ?: product.categoryName ?: "Tanpa Kategori"
+                    val matchesCategory = selectedCatName == "Semua Kategori" || productCatName == selectedCatName
+                    matchesQuery && matchesCategory
+                }
+            }.collect { filtered ->
+                products.value = filtered
+            }
+        }
     }
 
-    // Mengambil data produk (Lokal dulu, lalu coba sync ke server)
-    fun loadProducts() {
+    fun loadData() {
         viewModelScope.launch {
             isLoading.value = true
-
-            // 1. Tampilkan data dari Room DB lokal terlebih dahulu
-            val localData = repository.getLocalProducts()
-            if (localData.isNotEmpty()) {
-                products.value = localData
+            
+            // 1. Ambil Kategori Terlebih Dahulu
+            repository.getRemoteCategories().onSuccess { cats ->
+                if (cats.isNotEmpty()) {
+                    val catMap = cats.associate { it.id to (it.name ?: "Kategori ${it.id.takeLast(4)}") }
+                    _allCategories.value = catMap
+                }
             }
 
-            // 2. Coba sync dengan server di background
+            // 2. Tampilkan data dari Room DB lokal
+            val localData = repository.getLocalProducts()
+            if (localData.isNotEmpty()) {
+                _allProducts.value = localData
+            }
+
+            // 3. Sync produk dengan server
             val result = repository.refreshProducts()
-            result.onSuccess { updatedProducts ->
-                products.value = updatedProducts
-                errorMessage.value = null
+            result.onSuccess { (updatedProducts, updatedCategories) ->
+                // Gabungkan kategori dari hasil refresh secara aman
+                val newCategoriesMap = mutableMapOf<String, String>()
+                
+                // Dari list kategori terpisah
+                updatedCategories.forEach { 
+                    newCategoriesMap[it.id] = it.name ?: "Kategori ${it.id.takeLast(4)}"
+                }
+                
+                // Dari hasil populate produk
+                updatedProducts.forEach { product ->
+                    if (product.categoryId.isNotEmpty()) {
+                        val existingName = newCategoriesMap[product.categoryId]
+                        newCategoriesMap[product.categoryId] = product.categoryName ?: existingName ?: "Kategori ${product.categoryId.takeLast(4)}"
+                    }
+                }
+                
+                if (newCategoriesMap.isNotEmpty()) {
+                    Log.d("DEBUG_MILKY", "Menambah kategori baru: ${newCategoriesMap.values}")
+                    _allCategories.update { current -> current + newCategoriesMap }
+                }
+
+                if (updatedProducts.isNotEmpty()) {
+                    _allProducts.value = updatedProducts
+                }
             }.onFailure { exception ->
-                if (localData.isEmpty()) {
-                    errorMessage.value = "Gagal memuat produk: ${exception.message}"
+                if (_allProducts.value.isEmpty()) {
+                    errorMessage.value = "Gagal memuat: ${exception.message}"
                 }
             }
 
@@ -73,7 +142,18 @@ class CashierViewModel(
         _cartItems.value = emptyList()
     }
 
-    // Mengirimkan Transaksi ke Server saat Tombol Bayar di-klik
+    fun loadHistory() {
+        // Dummy Data for History
+        _history.value = listOf(
+            TransactionHistory("#001", "21-07-2023", "11:00", 32000.0, emptyList()),
+            TransactionHistory("#002", "22-07-2023", "10:30", 41000.0, emptyList())
+        )
+    }
+
+    fun selectTransaction(transaction: TransactionHistory) {
+        _selectedTransaction.value = transaction
+    }
+
     fun submitTransaction(userId: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
         viewModelScope.launch {
             val currentCart = _cartItems.value

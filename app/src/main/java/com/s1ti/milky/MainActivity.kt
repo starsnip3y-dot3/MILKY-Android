@@ -20,8 +20,12 @@ import kotlinx.coroutines.launch
 import com.s1ti.milky.data.remote.LoginRequest
 import com.s1ti.milky.data.remote.LoginResponse
 
+import com.s1ti.milky.ui.cashier.PaymentScreen
+import com.s1ti.milky.ui.cashier.CartScreen
+import com.s1ti.milky.ui.cashier.HistoryScreen
+import com.s1ti.milky.ui.cashier.ReceiptScreen
+
 class MainActivity : ComponentActivity() {
-    private val cashierViewModel: CashierViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,7 +36,7 @@ class MainActivity : ComponentActivity() {
 
         // Gunakan http://10.0.2.2:4000/ jika memakai Emulator Android Studio
         val retrofit = Retrofit.Builder()
-            .baseUrl("https://twins-pretender-tidiness.ngrok-free.dev")
+            .baseUrl("https://twins-pretender-tidiness.ngrok-free.dev/")
             .addConverterFactory(GsonConverterFactory.create())
             .build()
 
@@ -62,7 +66,11 @@ class MainActivity : ComponentActivity() {
                                         val loginBody = response.body()!!
                                         // Simpan token JWT ke TokenManager
                                         tokenManager.saveToken(loginBody.token)
-                                        // Kirim role hasil response dari database ke callback[cite: 1]
+                                        
+                                        // PAKSA LOAD DATA SETELAH LOGIN BERHASIL
+                                        viewModel.loadData()
+                                        
+                                        // Kirim role hasil response dari database ke callback
                                         onSuccess(loginBody.user.role)
                                     } else {
                                         onError("Email atau Password salah!")
@@ -74,10 +82,10 @@ class MainActivity : ComponentActivity() {
                         },
                         onLoginSuccess = { username, role ->
                             userRole = role
-                            // Alur SRS: Filter halaman berdasarkan hak akses level user[cite: 1]
-                            if (role == "Kasir") {
+                            // Alur SRS: Filter halaman berdasarkan hak akses level user
+                            if (role.equals("Kasir", ignoreCase = true)) {
                                 currentScreen = "cashier"
-                            } else if (role == "Admin") {
+                            } else if (role.equals("Admin", ignoreCase = true)) {
                                 // currentScreen = "admin_dashboard" (jika sudah ada)
                                 currentScreen = "cashier"
                             }
@@ -85,7 +93,45 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 "cashier" -> {
-
+                    CashierScreen(
+                        viewModel = viewModel,
+                        onCheckoutClick = { currentScreen = "cart" },
+                        onHistoryClick = { currentScreen = "history" }
+                    )
+                }
+                "cart" -> {
+                    CartScreen(
+                        viewModel = viewModel,
+                        onBackClick = { currentScreen = "cashier" },
+                        onPaymentClick = { currentScreen = "payment" },
+                        onHistoryClick = { currentScreen = "history" }
+                    )
+                }
+                "history" -> {
+                    HistoryScreen(
+                        viewModel = viewModel,
+                        onTransactionClick = { currentScreen = "receipt" },
+                        onBackToCashier = { currentScreen = "cashier" }
+                    )
+                }
+                "receipt" -> {
+                    ReceiptScreen(
+                        viewModel = viewModel,
+                        onClose = { currentScreen = "history" }
+                    )
+                }
+                "payment" -> {
+                    PaymentScreen(
+                        totalAmount = total,
+                        onBackClick = { currentScreen = "cart" },
+                        onPaymentSuccess = { id, amt, method ->
+                            // Optional
+                        },
+                        onPrintClick = { tx ->
+                            viewModel.selectTransaction(tx)
+                            currentScreen = "receipt"
+                        }
+                    )
                 }
             }
         }

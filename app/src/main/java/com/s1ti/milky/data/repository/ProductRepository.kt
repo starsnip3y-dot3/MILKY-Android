@@ -1,8 +1,10 @@
 package com.s1ti.milky.data.repository
 
+import android.util.Log
 import com.s1ti.milky.data.local.ProductDao
 import com.s1ti.milky.data.local.ProductEntity
 import com.s1ti.milky.data.remote.ApiService
+import com.s1ti.milky.data.remote.CategoryResponse
 import com.s1ti.milky.data.remote.TransactionItemDto
 import com.s1ti.milky.data.remote.TransactionRequest
 import com.s1ti.milky.util.TokenManager
@@ -13,52 +15,97 @@ class ProductRepository(
     private val tokenManager: TokenManager
 ) {
 
-    // 1. Ambil data produk dari DB lokal (Instant/Offline)
-    suspend fun getLocalProducts(): List<ProductEntity> {
-        return productDao.getAllProducts()
-    }
+    private val TAG = "DEBUG_MILKY"
 
-    // 2. Refresh/Sync data dari Server MongoDB ke Room Lokal
-    suspend fun refreshProducts(): Result<List<ProductEntity>> {
+    suspend fun getRemoteCategories(): Result<List<CategoryResponse>> {
         return try {
-            val token = tokenManager.getToken()
-                ?: return Result.failure(Exception("Token JWT tidak ditemukan. Silakan login kembali."))
-
-            val response = apiService.getProducts(token)
-
+            val token = tokenManager.getToken() ?: return Result.failure(Exception("Token tidak ditemukan"))
+            val authHeader = if (token.startsWith("Bearer ")) token else "Bearer $token"
+            val response = apiService.getCategories(authHeader)
+            
             if (response.isSuccessful && response.body() != null) {
-                val remoteProducts = response.body()!!
-                // Simpan/Timpa produk terbaru ke Room DB lokal
-                productDao.insertAll(remoteProducts)
-                Result.success(remoteProducts)
+                val categories = response.body()?.categories ?: emptyList()
+                Log.d(TAG, "Kategori Diterima dari API Category: ${categories.size}")
+                Result.success(categories)
             } else {
-                Result.failure(Exception("Gagal mengambil data dari server: ${response.code()}"))
+                Log.e(TAG, "Gagal ambil kategori: ${response.code()}")
+                Result.failure(Exception("Gagal ambil kategori"))
             }
         } catch (e: Exception) {
-            // Jika koneksi internet mati/offline, anggap gagal sync dan pakai data lokal
+            Log.e(TAG, "Error getRemoteCategories: ${e.message}")
             Result.failure(e)
         }
     }
 
-    // 3. Kirim Transaksi Penjualan ke Backend MongoDB
+    suspend fun getLocalProducts(): List<ProductEntity> = productDao.getAllProducts()
+
+    suspend fun refreshProducts(): Result<Pair<List<ProductEntity>, List<CategoryResponse>>> {
+        return try {
+            val token = tokenManager.getToken() ?: return Result.failure(Exception("Login diperlukan"))
+            val authHeader = if (token.startsWith("Bearer ")) token else "Bearer $token"
+            
+            Log.d(TAG, "Memulai refresh produk dengan Token: $authHeader")
+            val response = apiService.getProducts(authHeader)
+
+            if (response.isSuccessful && response.body() != null) {
+                val body = response.body()!!
+                val productsList = body.products ?: emptyList()
+                val categoriesList = body.categories ?: emptyList()
+                
+                Log.d(TAG, "Response Berhasil! Produk: ${productsList.size}, Kategori dari API Product: ${categoriesList.size}")
+
+                val processedProducts = productsList.map { product ->
+                    val raw = product.rawCategory
+                    var catId = ""
+                    var catName: String? = null
+
+                    if (raw != null) {
+                        try {
+                            if (raw.isJsonPrimitive) {
+                                catId = raw.asString
+                            } else if (raw.isJsonObject) {
+                                val obj = raw.asJsonObject
+                                catId = obj.get("_id")?.asString ?: ""
+                                catName = obj.get("name")?.asString
+                            }
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Error parsing category: ${e.message}")
+                        }
+                    }
+                    
+                    product.copy(categoryId = catId, categoryName = catName)
+                }
+                
+                if (processedProducts.isNotEmpty()) {
+                    productDao.insertAll(processedProducts)
+                    Log.d(TAG, "Berhasil simpan ${processedProducts.size} produk ke Room")
+                }
+                Result.success(Pair(processedProducts, categoriesList))
+            } else {
+                val errorBody = response.errorBody()?.string()
+                Log.e(TAG, "Error Response: ${response.code()} - $errorBody")
+                Result.failure(Exception("Error server: ${response.code()}"))
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Exception refreshProducts: ${e.message}", e)
+            Result.failure(e)
+        }
+    }
+
     suspend fun sendTransaction(userId: String, items: List<Pair<String, Int>>): Result<Unit> {
         return try {
-            val token = tokenManager.getToken()
-                ?: return Result.failure(Exception("Token JWT tidak ditemukan."))
-
-            // Map list (productId, quantity) ke DTO
+            val token = tokenManager.getToken() ?: return Result.failure(Exception("Token tidak ditemukan."))
+            val authHeader = if (token.startsWith("Bearer ")) token else "Bearer $token"
+            
             val transactionItems = items.map { (productId, qty) ->
                 TransactionItemDto(product = productId, quantity = qty)
             }
 
             val request = TransactionRequest(user = userId, products = transactionItems)
-            val response = apiService.uploadTransaction(token, request)
+            val response = apiService.uploadTransaction(authHeader, request)
 
-            if (response.isSuccessful) {
-                Result.success(Unit)
-            } else {
-                Result.failure(Exception("Gagal mengirim transaksi: ${response.code()}"))
-            }
+            if (response.isSuccessful) Result.success(Unit)
+            else Result.failure(Exception("Gagal mengirim transaksi"))
         } catch (e: Exception) {
             Result.failure(e)
         }
