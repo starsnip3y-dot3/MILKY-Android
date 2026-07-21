@@ -27,7 +27,9 @@ fun ReceiptScreen(
     viewModel: CashierViewModel,
     onClose: () -> Unit
 ) {
+    // get the data
     val transaction by viewModel.selectedTransaction.collectAsState()
+    val products by viewModel.products.collectAsState()
 
     Scaffold(
         topBar = {
@@ -91,27 +93,39 @@ fun ReceiptScreen(
 
                         ReceiptInfoRow("ID: ", tx.id)
                         ReceiptInfoRow("Pelanggan: ", tx.customerName)
-                        ReceiptInfoRow("Kasir: ", "Admin")
+                        ReceiptInfoRow("Kasir: ", "Kasir1")
 
                         Spacer(modifier = Modifier.height(16.dp))
                         HorizontalDivider(thickness = 1.dp, color = Color.LightGray)
                         Spacer(modifier = Modifier.height(16.dp))
 
-                        // Items (Using cart items if available in dummy, else empty)
-                        tx.items.forEach { item ->
-                            ReceiptItemRow(
-                                name = item.product.name,
-                                qty = "x ${item.quantity}",
-                                unitPrice = String.format(Locale.getDefault(), "%,.0f", item.product.price),
-                                total = String.format(Locale.getDefault(), "%,.0f", item.product.price * item.quantity)
-                            )
-                        }
-
-                        // For demo purpose, if items are empty show dummy from image
-                        if (tx.items.isEmpty()) {
-                            ReceiptItemRow("Burunsuuri", "x 1", "18.000", "18.000")
-                            ReceiptItemRow("Signature Moozo Latte", "x 1", "23.000", "23.000")
-                            ReceiptItemRow("Burger", "x 1", "11.000", "11.000")
+                        // Items
+                        if (tx.items.isNotEmpty()) {
+                            tx.items.forEach { item ->
+                                ReceiptItemRow(
+                                    name = item.product.name,
+                                    qty = "x ${item.quantity}",
+                                    unitPrice = String.format(Locale.getDefault(), "%,.0f", item.product.price),
+                                    total = String.format(Locale.getDefault(), "%,.0f", item.product.price * item.quantity)
+                                )
+                            }
+                        } else {
+                            // If items are empty (e.g. dummy history), show items from products list
+                            if (products.isNotEmpty()) {
+                                products.take(3).forEach { product ->
+                                    ReceiptItemRow(
+                                        name = product.name,
+                                        qty = "x 1",
+                                        unitPrice = String.format(Locale.getDefault(), "%,.0f", product.price),
+                                        total = String.format(Locale.getDefault(), "%,.0f", product.price)
+                                    )
+                                }
+                            } else {
+                                // Fallback dummy data
+                                ReceiptItemRow("Burunsuuri", "x 1", "18.000", "18.000")
+                                ReceiptItemRow("Signature Moozo Latte", "x 1", "23.000", "23.000")
+                                ReceiptItemRow("Burger", "x 1", "11.000", "11.000")
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(16.dp))
