@@ -132,6 +132,7 @@ fun ReceiptScreen(
                         HorizontalDivider(thickness = 1.dp, color = Color.LightGray)
                         Spacer(modifier = Modifier.height(16.dp))
 
+                        // addition
                         ReceiptSummaryRow("Sub-Total", "Rp ${String.format(Locale.getDefault(), "%,.0f", tx.total * 0.9)}")
                         ReceiptSummaryRow("Pajak", "Rp ${String.format(Locale.getDefault(), "%,.0f", tx.total * 0.1)}")
                         ReceiptSummaryRow("Total", "Rp ${String.format(Locale.getDefault(), "%,.0f", tx.total)}", isBold = true)
